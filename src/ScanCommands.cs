@@ -67,9 +67,13 @@ namespace TextOutline
                 SaveDebug(cap, scan, ed);
                 return;
             }
+            ed.WriteMessage("\nLetters found ({0}).", Describe(scan));
             if (scan.Text.Length == 0)
+            {
                 ed.WriteMessage("\nWindows OCR could not read it{0}. Type the text in the dialog.",
                                 scan.OcrError.Length > 0 ? " (" + scan.OcrError + ")" : "");
+                SaveDebug(cap, scan, ed);
+            }
 
             // 3. Let the user confirm the text and pick one of the best fonts.
             List<FontCandidate> fonts = Fonts(db);
@@ -141,7 +145,20 @@ namespace TextOutline
             return list;
         }
 
-        // When nothing was found, keep the capture so the user (or an issue report) can see why.
+        static string Describe(ScanResult scan)
+        {
+            switch (scan.Method.Replace("-thin", ""))
+            {
+                case "lighter": return "points lighter than the surface around them";
+                case "darker": return "points darker than the surface around them";
+                case "edges": return "shadow and highlight edges of engraved letters";
+                case "points": return "the only points in the window";
+                default: return scan.LightLetters ? "light letters" : "dark letters";
+            }
+        }
+
+        // When nothing was found or read, keep the capture and every way tried, so the user (or an
+        // issue report) can see why.
         static void SaveDebug(ViewCapture cap, ScanResult scan, Editor ed)
         {
             try
@@ -151,6 +168,7 @@ namespace TextOutline
                 string a = Path.Combine(dir, "txscan-capture.png"), b = Path.Combine(dir, "txscan-letters.png");
                 cap.Image.Save(a, System.Drawing.Imaging.ImageFormat.Png);
                 if (scan.Clean != null) scan.Clean.ToBitmap(0).Save(b, System.Drawing.Imaging.ImageFormat.Png);
+                File.WriteAllLines(Path.Combine(dir, "txscan-log.txt"), scan.Tried.ToArray());
                 ed.WriteMessage("\nSaved what TXSCAN saw to {0}\n", dir);
             }
             catch (System.Exception) { }
