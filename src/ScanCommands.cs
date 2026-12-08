@@ -95,12 +95,12 @@ namespace TextOutline
             ViewCapture cap = null;
             ScanResult scan = null;
             double bestScore = -1;
-            foreach (ViewCapture c in caps)
+            foreach (ViewCapture shot in caps)
             {
-                ScanResult r = ScanText.Analyze(c.Image, false, null);
+                ScanResult r = ScanText.Analyze(shot.Image, false, null);
                 double s = Found(r) ? r.TextScore : 0;
-                notes.Add(string.Format("{0}: {1} x {2} pixels, text score {3:F2}", c.Source, c.Image.Width, c.Image.Height, s));
-                if (s > bestScore) { bestScore = s; cap = c; scan = r; }
+                notes.Add(string.Format("{0}: {1} x {2} pixels, text score {3:F2}", shot.Source, shot.Image.Width, shot.Image.Height, s));
+                if (s > bestScore) { bestScore = s; cap = shot; scan = r; }
                 if (s >= 0.6) break;
             }
             ed.WriteMessage("\nCaptured {0} x {1} pixels ({2}). Reading the text...", cap.Image.Width, cap.Image.Height, cap.Source);
