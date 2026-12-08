@@ -43,28 +43,75 @@ namespace TextOutline
                 return;
             }
 
-            ed.WriteMessage("\nZoom so the text fills a good part of the screen. Leave a little space around it.");
-            PromptPointResult p1 = ed.GetPoint("\nFirst corner of a window around one line of text: ");
-            if (p1.Status != PromptStatus.OK) return;
-            PromptCornerOptions pco = new PromptCornerOptions("\nOther corner: ", p1.Value);
-            PromptPointResult p2 = ed.GetCorner(pco);
-            if (p2.Status != PromptStatus.OK) return;
+            ed.WriteMessage("\nTXSCAN {0}. Zoom so the text fills a good part of the screen. Leave a little space around it.",
+                            VersionText());
 
-            Matrix3d ucs = ed.CurrentUserCoordinateSystem;
-            Point3d w1 = p1.Value.TransformBy(ucs), w2 = p2.Value.TransformBy(ucs);
+            // 1. Pick the window and take pictures of it. Snaps and dynamic input are off while picking,
+            // so the mouse is exactly on the picked corners and nothing is drawn over the scan: the
+            // screen pixels inside the window can then be tied to the drawing.
+            List<ViewCapture> caps = new List<ViewCapture>();
+            List<string> notes = new List<string>();
+            object osmode = SetVar("OSMODE", 0), osmode3d = SetVar("3DOSMODE", 1);
+            object snap = SetVar("SNAPMODE", 0), dyn = SetVar("DYNMODE", 0), grid = null;
+            try
+            {
+                PromptPointResult p1 = ed.GetPoint("\nFirst corner of a window around one line of text: ");
+                System.Drawing.Point c1 = System.Windows.Forms.Cursor.Position;
+                if (p1.Status != PromptStatus.OK) return;
+                PromptCornerOptions pco = new PromptCornerOptions("\nOther corner: ", p1.Value);
+                PromptPointResult p2 = ed.GetCorner(pco);
+                System.Drawing.Point c2 = System.Windows.Forms.Cursor.Position;
+                if (p2.Status != PromptStatus.OK) return;
 
-            // 1. Capture the window as AutoCAD draws it.
-            ViewCapture cap = ViewCapture.Take(doc, w1, w2);
-            if (cap == null) return;
-            ed.WriteMessage("\nCaptured {0} x {1} pixels. Reading the text...", cap.Image.Width, cap.Image.Height);
+                Matrix3d ucs = ed.CurrentUserCoordinateSystem;
+                Point3d w1 = p1.Value.TransformBy(ucs), w2 = p2.Value.TransformBy(ucs);
 
-            // 2. Clean, straighten, read.
-            ScanResult scan = ScanText.Analyze(cap.Image, true, null);
-            if (scan.Level == null || scan.Level.W < 8 || scan.Level.H < 6)
+                // The screen as the user sees it, before anything redraws: a point cloud is drawn in
+                // steps, and a fresh render of the view may hold few or none of its points.
+                ViewCapture.FromScreen(ed, w1, w2, c1, c2, "screen", caps, notes);
+
+                // Then without the grid and the rubber band, and AutoCAD's own render of the view.
+                grid = SetVar("GRIDMODE", 0);
+                ed.UpdateScreen();
+                System.Threading.Thread.Sleep(150);
+                ViewCapture.FromScreen(ed, w1, w2, c1, c2, "screen after redraw", caps, notes);
+                ViewCapture.FromView(doc, w1, w2, caps, notes);
+            }
+            finally
+            {
+                Restore("GRIDMODE", grid);
+                Restore("DYNMODE", dyn);
+                Restore("SNAPMODE", snap);
+                Restore("3DOSMODE", osmode3d);
+                Restore("OSMODE", osmode);
+            }
+            if (caps.Count == 0)
+            {
+                ed.WriteMessage("\nCould not take a picture of that window ({0}).\n", string.Join("; ", notes.ToArray()));
+                return;
+            }
+
+            // 2. Find the letters in each picture; keep the one where they look most like text.
+            ViewCapture cap = null;
+            ScanResult scan = null;
+            double bestScore = -1;
+            foreach (ViewCapture c in caps)
+            {
+                ScanResult r = ScanText.Analyze(c.Image, false, null);
+                double s = Found(r) ? r.TextScore : 0;
+                notes.Add(string.Format("{0}: {1} x {2} pixels, text score {3:F2}", c.Source, c.Image.Width, c.Image.Height, s));
+                if (s > bestScore) { bestScore = s; cap = c; scan = r; }
+                if (s >= 0.6) break;
+            }
+            ed.WriteMessage("\nCaptured {0} x {1} pixels ({2}). Reading the text...", cap.Image.Width, cap.Image.Height, cap.Source);
+            if (notes.Count > 0 && notes[0].StartsWith("screen: not used"))
+                ed.WriteMessage("\nThe screen itself was not used: {0}. Click both corners with the mouse.", notes[0].Substring(18));
+            if (Found(scan)) scan = ScanText.Analyze(cap.Image, true, null);
+            if (!Found(scan))
             {
                 ed.WriteMessage("\nNo letters found in that window. Zoom in closer, or change the point cloud colours " +
                                 "so the letters stand out (intensity for painted text, elevation for engraved text).\n");
-                SaveDebug(cap, scan, ed);
+                SaveDebug(caps, cap, scan, notes, ed);
                 return;
             }
             ed.WriteMessage("\nLetters found ({0}).", Describe(scan));
@@ -72,7 +119,7 @@ namespace TextOutline
             {
                 ed.WriteMessage("\nWindows OCR could not read it{0}. Type the text in the dialog.",
                                 scan.OcrError.Length > 0 ? " (" + scan.OcrError + ")" : "");
-                SaveDebug(cap, scan, ed);
+                SaveDebug(caps, cap, scan, notes, ed);
             }
 
             // 3. Let the user confirm the text and pick one of the best fonts.
@@ -157,18 +204,58 @@ namespace TextOutline
             }
         }
 
-        // When nothing was found or read, keep the capture and every way tried, so the user (or an
-        // issue report) can see why.
-        static void SaveDebug(ViewCapture cap, ScanResult scan, Editor ed)
+        static bool Found(ScanResult r)
+        {
+            return r != null && r.Level != null && r.Level.W >= 8 && r.Level.H >= 6;
+        }
+
+        static string VersionText()
+        {
+            System.Version v = typeof(ScanCommands).Assembly.GetName().Version;
+            return v.Major + "." + v.Minor + "." + v.Build;
+        }
+
+        // Sets a system variable (in its own number type) and returns the old value, or null if
+        // this AutoCAD does not have it or refuses.
+        static object SetVar(string name, int value)
+        {
+            try
+            {
+                object old = AcApp.GetSystemVariable(name);
+                if (old == null || System.Convert.ToInt32(old) == value) return null;
+                AcApp.SetSystemVariable(name, System.Convert.ChangeType(value, old.GetType()));
+                return old;
+            }
+            catch (System.Exception) { return null; }
+        }
+
+        static void Restore(string name, object old)
+        {
+            if (old == null) return;
+            try { AcApp.SetSystemVariable(name, old); }
+            catch (System.Exception) { }
+        }
+
+        // When nothing was found or read, keep every picture taken and every way tried, so the user
+        // (or an issue report) can see why.
+        static void SaveDebug(List<ViewCapture> caps, ViewCapture used, ScanResult scan, List<string> notes, Editor ed)
         {
             try
             {
                 string dir = Path.Combine(Path.GetTempPath(), "TextOutline");
                 Directory.CreateDirectory(dir);
-                string a = Path.Combine(dir, "txscan-capture.png"), b = Path.Combine(dir, "txscan-letters.png");
-                cap.Image.Save(a, System.Drawing.Imaging.ImageFormat.Png);
-                if (scan.Clean != null) scan.Clean.ToBitmap(0).Save(b, System.Drawing.Imaging.ImageFormat.Png);
-                File.WriteAllLines(Path.Combine(dir, "txscan-log.txt"), scan.Tried.ToArray());
+                foreach (string old in Directory.GetFiles(dir, "txscan-*")) File.Delete(old);
+                for (int i = 0; i < caps.Count; i++)
+                    caps[i].Image.Save(Path.Combine(dir, string.Format("txscan-capture-{0}-{1}.png", i + 1, caps[i].Source.Replace(' ', '-'))),
+                                       System.Drawing.Imaging.ImageFormat.Png);
+                if (scan != null && scan.Clean != null)
+                    scan.Clean.ToBitmap(0).Save(Path.Combine(dir, "txscan-letters.png"), System.Drawing.Imaging.ImageFormat.Png);
+                List<string> log = new List<string>();
+                log.Add("TXSCAN " + VersionText());
+                log.AddRange(notes);
+                log.Add("used: " + used.Source);
+                if (scan != null) log.AddRange(scan.Tried);
+                File.WriteAllLines(Path.Combine(dir, "txscan-log.txt"), log.ToArray());
                 ed.WriteMessage("\nSaved what TXSCAN saw to {0}\n", dir);
             }
             catch (System.Exception) { }
@@ -179,7 +266,15 @@ namespace TextOutline
     sealed class ViewCapture
     {
         public Bitmap Image;
+        public string Source = "";      // "screen", "screen after redraw" or "view render"
         public Vector3d ViewNormal;
+
+        // Screen grab: pixels are tied to the drawing through the two picked corners.
+        ScreenMap map;
+        Point3d origin;
+        Vector3d right, upDir;
+
+        // AutoCAD's own render of the view: pixels are device coordinates of the view.
         Matrix3d deviceToWorld;
         double rx, ry, z, flipH;
         bool yUp;
@@ -190,18 +285,74 @@ namespace TextOutline
         [StructLayout(LayoutKind.Sequential)]
         struct RECT { public int Left, Top, Right, Bottom; }
 
-        public static ViewCapture Take(Document doc, Point3d w1, Point3d w2)
+        // Grabs the screen inside the picked window. c1, c2: where the mouse was at the two picks.
+        // Adds the picture to caps, or the reason it could not be taken to notes.
+        public static void FromScreen(Editor ed, Point3d w1, Point3d w2, System.Drawing.Point c1, System.Drawing.Point c2,
+                                      string source, List<ViewCapture> caps, List<string> notes)
         {
+            try
+            {
+                ViewCapture cap = new ViewCapture();
+                cap.Source = source;
+                cap.origin = w1;
+                using (ViewTableRecord v = ed.GetCurrentView())
+                {
+                    // Display coordinates (x right, y up on screen, z towards the viewer) to world.
+                    Matrix3d toWorld = Matrix3d.Rotation(-v.ViewTwist, v.ViewDirection, v.Target)
+                                     * Matrix3d.Displacement(v.Target - Point3d.Origin)
+                                     * Matrix3d.PlaneToWorld(v.ViewDirection);
+                    cap.ViewNormal = v.ViewDirection.GetNormal();
+                    cap.right = Vector3d.XAxis.TransformBy(toWorld).GetNormal();
+                    cap.upDir = Vector3d.YAxis.TransformBy(toWorld).GetNormal();
+                }
+                Vector3d d = w2 - w1;
+                int pickbox = 3;
+                try { pickbox = System.Convert.ToInt32(AcApp.GetSystemVariable("PICKBOX")); }
+                catch (System.Exception) { }
+                string why;
+                cap.map = ScreenMap.Calibrate(c1, c2, d.DotProduct(cap.right), d.DotProduct(cap.upDir),
+                                              Math.Max(4, Math.Min(12, pickbox + 2)), out why);
+                if (cap.map == null) { notes.Add(source + ": not used, " + why); return; }
+                cap.Image = cap.map.Grab();
+                if (cap.Image == null) { notes.Add(source + ": Windows gave no picture of the screen"); return; }
+                caps.Add(cap);
+            }
+            catch (System.Exception ex)
+            {
+                notes.Add(source + ": " + ex.Message);
+            }
+        }
+
+        // AutoCAD's own render of the picked window (grid off and screen updated by the caller).
+        public static void FromView(Document doc, Point3d w1, Point3d w2, List<ViewCapture> caps, List<string> notes)
+        {
+            try
+            {
+                string why;
+                ViewCapture cap = Take(doc, w1, w2, out why);
+                if (cap == null) notes.Add("view render: " + why);
+                else caps.Add(cap);
+            }
+            catch (System.Exception ex)
+            {
+                notes.Add("view render: " + ex.Message);
+            }
+        }
+
+        static ViewCapture Take(Document doc, Point3d w1, Point3d w2, out string why)
+        {
+            why = "";
             Editor ed = doc.Editor;
             int vp = System.Convert.ToInt32(AcApp.GetSystemVariable("CVPORT"));
             GsView view = doc.GraphicsManager.GetCurrentAcGsView(vp);
             if (view == null)
             {
-                ed.WriteMessage("\nCould not reach the current view. Click in the drawing area and try again.\n");
+                why = "could not reach the current view";
                 return null;
             }
 
             ViewCapture cap = new ViewCapture();
+            cap.Source = "view render";
             Matrix3d w2d = view.WorldToDeviceMatrix;
             cap.deviceToWorld = w2d.Inverse();
             Point3d d1 = w1.TransformBy(w2d), d2 = w2.TransformBy(w2d);
@@ -216,7 +367,7 @@ namespace TextOutline
                 RECT rc;
                 if (!GetClientRect(doc.Window.Handle, out rc))
                 {
-                    ed.WriteMessage("\nCould not measure the drawing window.\n");
+                    why = "could not measure the drawing window";
                     return null;
                 }
                 cap.flipH = rc.Bottom - rc.Top;
@@ -229,26 +380,15 @@ namespace TextOutline
                                                 (int)Math.Floor(x1) - 2, (int)Math.Floor(y1) - 2);
             if (rect.Width < 16 || rect.Height < 8)
             {
-                ed.WriteMessage("\nThe window is too small on screen: zoom in on the text and try again.\n");
+                why = "the window is too small on screen";
                 return null;
             }
 
-            // Hide the grid while capturing, so its lines are not taken for letters.
-            object grid = AcApp.GetSystemVariable("GRIDMODE");
-            try
-            {
-                if (System.Convert.ToInt32(grid) != 0) AcApp.SetSystemVariable("GRIDMODE", 0);
-                ed.UpdateScreen();
-                view.Update();
-                cap.Image = view.GetSnapshot(rect);
-            }
-            finally
-            {
-                if (System.Convert.ToInt32(grid) != 0) AcApp.SetSystemVariable("GRIDMODE", grid);
-            }
+            view.Update();
+            cap.Image = view.GetSnapshot(rect);
             if (cap.Image == null)
             {
-                ed.WriteMessage("\nAutoCAD returned no picture of the view.\n");
+                why = "AutoCAD returned no picture of the view";
                 return null;
             }
             cap.rx = rect.X;
@@ -258,6 +398,12 @@ namespace TextOutline
 
         public Point3d PixelToWorld(PointF p)
         {
+            if (map != null)
+            {
+                double across, up;
+                map.PixelToView(p.X, p.Y, out across, out up);
+                return origin + (right * across) + (upDir * up);
+            }
             double dx = rx + p.X, dy = ry + p.Y;
             if (yUp) dy = flipH - dy;
             return new Point3d(dx, dy, z).TransformBy(deviceToWorld);
