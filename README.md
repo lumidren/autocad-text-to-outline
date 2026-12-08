@@ -63,11 +63,11 @@ Pick the file for your AutoCAD version. Click it and the download starts:
 
 | Your AutoCAD | Download |
 |---|---|
-| **2019 – 2024** (including 2020) | **👉 [TextOutline.dll](https://github.com/lumidren/autocad-text-to-outline/releases/latest/download/TextOutline.dll)** |
-| **2025 – 2026** | **👉 [TextOutline-AutoCAD-2025-2026.dll](https://github.com/lumidren/autocad-text-to-outline/releases/latest/download/TextOutline-AutoCAD-2025-2026.dll)** |
-| **2027 and newer** | **👉 [TextOutline-AutoCAD-2027.dll](https://github.com/lumidren/autocad-text-to-outline/releases/latest/download/TextOutline-AutoCAD-2027.dll)** |
+| **2019 – 2024** (including 2020) | **👉 [TextOutline.dll](https://github.com/lumidren/autocad-text-to-outline/releases/download/v1.3.0/TextOutline.dll)** |
+| **2025 – 2026** | **👉 [TextOutline-AutoCAD-2025-2026.dll](https://github.com/lumidren/autocad-text-to-outline/releases/download/v1.3.0/TextOutline-AutoCAD-2025-2026.dll)** |
+| **2027 and newer** | **👉 [TextOutline-AutoCAD-2027.dll](https://github.com/lumidren/autocad-text-to-outline/releases/download/v1.3.0/TextOutline-AutoCAD-2027.dll)** |
 
-If a link doesn't start a download, open the [latest release](https://github.com/lumidren/autocad-text-to-outline/releases/latest)
+If a link doesn't start a download, open the [v1.3.0 release](https://github.com/lumidren/autocad-text-to-outline/releases/tag/v1.3.0)
 and click the file name under **Assets**. The steps below call the file `TextOutline.dll`. If you downloaded
 one of the other two, use that name instead.
 
