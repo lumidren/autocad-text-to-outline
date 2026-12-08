@@ -29,6 +29,14 @@ static class ScanTest
         Case("solid capture (no dots): Courier New, 0 deg", "CODE 77", "Courier New", FontStyle.Regular,
              0, false, 0, fonts, ocr, "Courier New");
 
+        // Views that a single brightness threshold cannot split (from real TXSCAN failures).
+        Scene("intensity view: letters a different colour in dense noisy points, fading", Kind.Intensity,
+              "Harbour View", "Times New Roman", FontStyle.Regular, 0, fonts, ocr, true);
+        Scene("only the letters are points, white CAD lines above them", Kind.LettersAndLines,
+              "Harbour View", "Georgia", FontStyle.Bold, 4, fonts, ocr, true);
+        Scene("engraved capitals in elevation colours (shadow and highlight edges only)", Kind.Engraved,
+              "STATION HOUSE", "Times New Roman", FontStyle.Regular, 0, fonts, ocr, false);
+
         // Corner mapping round trip.
         InkImage blank = new InkImage(300, 120);
         PointF q = blank.RotatedPoint(37, 40, 90);
@@ -149,6 +157,131 @@ static class ScanTest
         return cap;
     }
 
+    enum Kind { Intensity, LettersAndLines, Engraved }
+
+    // The letters must be found where they are: right direction and a box the size of the text.
+    // The font check needs strokes of the true width, so it is skipped for engraved letters (only
+    // their edges show).
+    static void Scene(string title, Kind kind, string text, string family, FontStyle style, double angle,
+                      List<FontCandidate> fonts, bool ocr, bool checkFont)
+    {
+        Console.WriteLine();
+        Console.WriteLine("-- " + title);
+        float tw, th;
+        Bitmap cap = FakeScene(kind, text, new FontFamily(family), style, angle, 777, out tw, out th);
+        ScanResult r = ScanText.Analyze(cap, ocr, null);
+        string dump = Environment.GetEnvironmentVariable("TXSCAN_DUMP");
+        if (!string.IsNullOrEmpty(dump))
+        {
+            string tag = kind.ToString();
+            cap.Save(System.IO.Path.Combine(dump, tag + "-capture.png"), ImageFormat.Png);
+            if (r.Level != null) r.Level.ToBitmap(8).Save(System.IO.Path.Combine(dump, tag + "-level.png"), ImageFormat.Png);
+        }
+        foreach (string t in r.Tried) Console.WriteLine("     " + t);
+        if (!Check("  letters found (" + r.Method + ")", r.Level != null)) return;
+
+        double err = Math.Abs(Norm(r.AngleDeg - angle));
+        if (!ocr) err = Math.Min(err, Math.Abs(Norm(r.AngleDeg - angle + 180)));
+        Check(string.Format("  text direction found: {0:F2} deg (true {1})", r.AngleDeg, angle), err <= 1.5);
+        Check(string.Format("  text box {0} x {1} px (true {2:F0} x {3:F0})", r.Level.W, r.Level.H, tw, th),
+              Math.Abs(r.Level.W - tw) <= 0.12 * tw && Math.Abs(r.Level.H - th) <= 0.2 * th);
+        if (ocr)
+            Check(string.Format("  OCR read \"{0}\"{1}", r.Text, r.OcrError.Length > 0 ? " (" + r.OcrError + ")" : ""),
+                  Squash(r.Text) == Squash(text) || !checkFont);
+        if (!checkFont) return;
+        List<FontMatch> top = ocr ? FontMatcher.Rank(r.Level, text, fonts, 5) : FontMatcher.RankBothWays(r, text, fonts, 5);
+        for (int i = 0; i < top.Count; i++)
+            Console.WriteLine("     {0}. {1,-28} score {2:F3}", i + 1, top[i].Font.Name, top[i].Score);
+        string want = family + (style == FontStyle.Bold ? " Bold" : "");
+        Check("  best font is " + want, top.Count > 0 && top[0].Font.Name == want);
+    }
+
+    // A dense or letters-only point view in colour, 80 px tall text. tw, th: the text's own size.
+    static Bitmap FakeScene(Kind kind, string text, FontFamily family, FontStyle style, double angle, int seed,
+                            out float tw, out float th)
+    {
+        const int W = 1000, H = 260;
+        Random rnd = new Random(seed);
+        bool[] mask = new bool[W * H];
+        using (Bitmap m = new Bitmap(W, H, PixelFormat.Format24bppRgb))
+        {
+            using (Graphics g = Graphics.FromImage(m))
+            using (GraphicsPath p = new GraphicsPath())
+            {
+                g.Clear(Color.White);
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                p.AddString(text, family, (int)style, 2000, new PointF(0, 0), StringFormat.GenericTypographic);
+                RectangleF b0 = p.GetBounds();
+                float k = 80f / b0.Height;
+                using (Matrix down = new Matrix(k, 0, 0, k, 0, 0)) p.Transform(down);
+                RectangleF b = p.GetBounds();
+                tw = b.Width;
+                th = b.Height;
+                g.TranslateTransform(W / 2f, H / 2f);
+                g.RotateTransform(-(float)angle);
+                g.TranslateTransform(-b.X - (b.Width / 2), -b.Y - (b.Height / 2));
+                g.FillPath(Brushes.Black, p);
+            }
+            for (int y = 0; y < H; y++)
+                for (int x = 0; x < W; x++)
+                    mask[(y * W) + x] = m.GetPixel(x, y).R < 128;
+        }
+
+        Color canvas = Color.FromArgb(33, 40, 48);
+        Bitmap cap = new Bitmap(W, H, PixelFormat.Format24bppRgb);
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++)
+            {
+                bool letter = mask[(y * W) + x];
+                Color c = canvas;
+                if (kind == Kind.Intensity)
+                {
+                    // Red-brown surface, orange letters, lots of point noise, brighter to the right.
+                    if (rnd.NextDouble() < 0.65)
+                    {
+                        double fade = 0.55 + (0.45 * x / W);
+                        bool speck = !letter && rnd.NextDouble() < 0.04;
+                        int rr = letter || speck ? 230 + rnd.Next(-25, 26) : 140 + rnd.Next(-70, 71);
+                        int gg = letter || speck ? 150 + rnd.Next(-60, 61) : 25 + rnd.Next(-20, 21);
+                        c = Rgb(rr * fade, gg * fade, rnd.Next(0, 30) * fade);
+                    }
+                }
+                else if (kind == Kind.LettersAndLines)
+                {
+                    if (letter && rnd.NextDouble() < 0.75)
+                        c = Rgb(220 + rnd.Next(-30, 31), 60 + rnd.Next(-50, 90), rnd.Next(0, 30));
+                    if ((y == 18 || y == 22 || y == 30) && x > 4 && x < W - 5) c = Color.FromArgb(235, 235, 235);
+                }
+                else
+                {
+                    // Elevation ramp yellow -> green, scan-line texture, empty strip at the left.
+                    if (x < 30) { cap.SetPixel(x, y, canvas); continue; }
+                    double t = x / (double)W;
+                    double rr = (210 * (1 - t)) + (70 * t), gg = 190 + (10 * t), bb = 40;
+                    double v = (y % 2 == 0 ? 1.0 : 0.88) + (rnd.Next(-12, 13) / 100.0);
+                    // Light from the left: the left wall of each stroke is in shadow, the right one lit.
+                    bool inL = Ink(mask, W, H, x - 2, y), inR = Ink(mask, W, H, x + 2, y);
+                    if (letter && !inL) v -= 0.45;
+                    else if (letter && !inR) { v += 0.15; gg += 50; rr -= 40; }
+                    c = Rgb(rr * v, gg * v, bb * v);
+                }
+                cap.SetPixel(x, y, c);
+            }
+        return cap;
+    }
+
+    static bool Ink(bool[] mask, int w, int h, int x, int y)
+    {
+        return x >= 0 && y >= 0 && x < w && y < h && mask[(y * w) + x];
+    }
+
+    static Color Rgb(double r, double g, double b)
+    {
+        return Color.FromArgb(Clamp(r), Clamp(g), Clamp(b));
+    }
+
+    static int Clamp(double v) { return (int)Math.Max(0, Math.Min(255, Math.Round(v))); }
+
     static double Norm(double d)
     {
         while (d > 180) d -= 360;
@@ -158,9 +291,10 @@ static class ScanTest
 
     static string Squash(string s) { return s.Replace(" ", "").ToUpperInvariant(); }
 
-    static void Check(string name, bool ok)
+    static bool Check(string name, bool ok)
     {
         Console.WriteLine("{0}  {1}", ok ? "PASS" : "FAIL", name);
         if (ok) passed++; else failed++;
+        return ok;
     }
 }
