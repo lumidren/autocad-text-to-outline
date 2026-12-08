@@ -59,13 +59,13 @@ Express Tools are **not** needed.
 
 ## 2. Installing the plugin
 
-**Download** the DLL for your AutoCAD version from the [latest release](https://github.com/lumidren/autocad-text-to-outline/releases/latest):
+**Download** the DLL for your AutoCAD version from the [v1.3.0 release](https://github.com/lumidren/autocad-text-to-outline/releases/tag/v1.3.0):
 
 | Your AutoCAD | File |
 |---|---|
-| 2019 – 2024 (including 2020) | [`TextOutline.dll`](https://github.com/lumidren/autocad-text-to-outline/releases/latest/download/TextOutline.dll) |
-| 2025 – 2026 | [`TextOutline-AutoCAD-2025-2026.dll`](https://github.com/lumidren/autocad-text-to-outline/releases/latest/download/TextOutline-AutoCAD-2025-2026.dll) |
-| 2027 and newer | [`TextOutline-AutoCAD-2027.dll`](https://github.com/lumidren/autocad-text-to-outline/releases/latest/download/TextOutline-AutoCAD-2027.dll) |
+| 2019 – 2024 (including 2020) | [`TextOutline.dll`](https://github.com/lumidren/autocad-text-to-outline/releases/download/v1.3.0/TextOutline.dll) |
+| 2025 – 2026 | [`TextOutline-AutoCAD-2025-2026.dll`](https://github.com/lumidren/autocad-text-to-outline/releases/download/v1.3.0/TextOutline-AutoCAD-2025-2026.dll) |
+| 2027 and newer | [`TextOutline-AutoCAD-2027.dll`](https://github.com/lumidren/autocad-text-to-outline/releases/download/v1.3.0/TextOutline-AutoCAD-2027.dll) |
 
 This manual calls the file `TextOutline.dll`. If you downloaded one of the other two, use its name instead.
 
