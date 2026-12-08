@@ -291,8 +291,9 @@ painted markings, signs, and engraved or raised plates.
 2. Make the letters stand out. Colour the point cloud by **intensity** or true colour for painted text, or by
    **elevation** with a narrow range around the surface for engraved or raised text.
 3. Type **`TXSCAN`** and draw a window around **one line** of text, with a little space around it.
-4. A dialog shows the letters found (straightened) and the text Windows read. Correct the text if needed and
-   click **Match fonts**.
+4. A dialog shows the letters found (straightened) and the text Windows read. Letters are compared with the
+   surface around them, so they are found in dense noisy scans, across colour ramps and where the scan fades.
+   CAD lines in the window are ignored. Correct the text if needed and click **Match fonts**.
 5. The five closest fonts are listed with a score. They come from all TrueType fonts in Windows and all SHX fonts
    AutoCAD can find. Click one to preview it over the scan: black = agree, grey = scan only, red = font only.
 6. Click **Draw polylines**. A text style named `TXSCAN <font>` is created. The text is placed exactly over the
@@ -300,8 +301,9 @@ painted markings, signs, and engraved or raised plates.
 
 Limits: only fonts installed on this PC can be found, so a missing font gives the closest look-alike. Some
 fonts share letter shapes and score alike. Use one straight line of text at a time. Reading the text needs
-Windows 10/11 text recognition for your language. Without it, type the text yourself. If no letters are
-found, `TXSCAN` saves what it saw to `%TEMP%\TextOutline\`.
+Windows 10/11 text recognition for your language. Without it, type the text yourself. Engraved capitals are
+often found but not read; type them and font matching still runs. If no letters are found or read, `TXSCAN`
+saves what it saw to `%TEMP%\TextOutline\`, with `txscan-log.txt` listing every way it tried.
 
 ---
 

@@ -191,8 +191,11 @@ engraved or raised lettering on plates, stone or metal.
    - **Engraved or raised text:** colour it by **elevation** with a narrow range around the surface, so the
      letters' depth shows as a different colour.
 2. Type **`TXSCAN`** and draw a window around **one line** of text. Leave a little space around it.
-3. `TXSCAN` grabs that window as shown on screen. It separates letter points from surface points, joins the
-   points into solid letters, and straightens the line. Windows' built-in text recognition then reads it,
+3. `TXSCAN` grabs that window as shown on screen. It compares every point with the surface **around it**, so
+   letters are found even when they differ only a little in colour, in dense noisy scans, across a colour
+   ramp, or where the scan fades from one side to the other. Engraved letters that show only as a shadow
+   edge and a lit edge are found too. CAD lines and the scan's own edge in the window are ignored. It joins
+   the points into solid letters and straightens the line. Windows' built-in text recognition then reads it,
    with nothing to install.
 4. The dialog shows the letters it found and the text it read. **Correct the text if needed** and click
    **Match fonts**.
@@ -210,7 +213,9 @@ Good to know:
   Serif, or Times New Roman and the Latin letters of Microsoft Himalaya.
 - One line at a time. Straight text on a flat surface works best. Curved text, or text seen at an angle, doesn't fit one font well.
 - Upside-down text is detected. It takes a few seconds to compare about 1,300 font styles.
-- If nothing is found, `TXSCAN` saves what it saw to `%TEMP%\TextOutline\` so you can check the colours.
+- If nothing is found or read, `TXSCAN` saves what it saw to `%TEMP%\TextOutline\` (the capture, the letters,
+  and `txscan-log.txt` with every way it tried) so you can check the colours.
+- Engraved capitals in a dense scan are often found but not read: type the text and font matching still runs.
 
 ---
 
@@ -293,13 +298,27 @@ More detail: **[full user manual](docs/USER-MANUAL.md)**.
 7. **`TXSCAN`** (`src/Scan*.cs`, `src/FontMatcher.cs`, `src/WindowsOcr.cs`):
    - **Capture:** `GraphicsSystem.View.GetSnapshot` grabs the window as drawn. `WorldToDeviceMatrix` maps its
      pixels back to the drawing.
-   - **Letter points:** the plain view background between points is the most common exact colour. Only real
-     points are split into letter and surface, using the median and spread of their values; the letters are
-     the clear outliers. Otsu's method fails here because letters are only a few percent of the points.
-     Each gap pixel then takes the class of its nearest point, and edges are smoothed by majority vote.
-   - **Clean-up and straightening:** pieces touching the window edge or outside the text band are dropped,
-     and the line is straightened by the sharpest row profile.
-   - **Reading:** Windows OCR, through Windows PowerShell 5.1, reads the text both ways up and keeps the better reading.
+   - **Letter points, several ways** (`src/ScanSurface.cs`), because no single split works on every scan:
+     - *threshold*: the plain view background between points is the most common colour. Only real points
+       are split into letter and surface by median and spread (letters are the clear outliers; Otsu fails
+       because letters are only a few percent of the points). Gap pixels take the class of the nearest point.
+     - *points*: when the scan holds only the letters, every point is a letter.
+     - *lighter / darker*: each pixel's colour minus the surface colour in a wide box around it, measured
+       twice so the letters do not pull the surface colour toward them. This follows colour ramps and
+       shading. The differences are projected on the colour direction that best separates letters from
+       surface (refined toward the outliers), and the cut follows the letter strength nearby, so a scan that
+       fades across the window keeps all its letters. Each side is cut halfway (true stroke width) and closer
+       to the letters (`-thin`, keeps letters apart where the scan bleeds around them).
+     - *edges*: lighter and darker together, joined: engraved letters lit from one side.
+   - **Clean-up and straightening:** pieces touching the window edge, the empty view beyond the scan's edge,
+     long thin pieces (CAD lines) and specks are dropped. The line is straightened by the sharpest row profile.
+   - **Picking the right way:** each result is scored on how much it looks like one line of letters: ink in
+     pieces as tall as the line, about two stroke crossings per letter along the middle rows, few specks, and
+     a fair share of the window.
+   - **Reading:** Windows OCR, through Windows PowerShell 5.1, reads the three best results both ways up in
+     one run. Readings with stray marks, or far too short for the line's length, are ignored. Lowercase text
+     is bottom-heavy (little ink above x-height), which settles which way up it is when the readings disagree.
+     A `-thin` winner gets its strokes back from the halfway cut for font matching.
    - **Font ranking:** each candidate font is drawn and lined up with the scan by the centre and spread of
      its ink, then scored by overlap plus a distance score that tolerates thicker or thinner strokes.
      A quick pass covers every font; the best 60 are redone at full size with and without slant; the top 12 get
@@ -334,7 +353,12 @@ shape code draws, including arcs, subshapes and flattening. CI runs it on every 
 known font, turned to an angle, broken into scattered points with intensity noise and stray points: painted
 light-on-dark, engraved dark-on-light, upside down, and a solid capture. It checks the straightening angle,
 the OCR text and that the right font ranks first. Locally, against all 1,280 installed font styles, the true font
-ranked in the top 3 in all four cases. Times New Roman tied with two fonts that copy its letters. CI runs the
+ranked in the top 3 in all four cases. Times New Roman tied with two fonts that copy its letters.
+
+Three more fakes copy real scans that a single threshold could not split: letters a different colour in dense
+noisy points that fade across the window, letters as the only points with white CAD lines above them, and
+engraved capitals in elevation colours that show only as shadow and highlight edges. These check that the
+letters are found with the right box and direction, and the font where the strokes are complete. CI runs the
 image part (`--no-ocr`).
 
 `test\OutlineTest.cs` renders several fonts and checks, pixel by pixel, that the merged outline matches the
@@ -348,7 +372,8 @@ src/ShxFont.cs          reads SHX fonts and draws their letter strokes
 src/ScanCommands.cs     TXSCAN: view capture, placement over the scan, text style
 src/ScanDialog.cs       TXSCAN dialog: text, top 5 fonts, overlay preview
 src/ScanImage.cs        letter image clean-up: point classification, gap fill, straightening
-src/ScanText.cs         scan pipeline: clean, straighten, read both ways up
+src/ScanSurface.cs      letters vs the surface around them: colour ramps, noise, fading, engraving
+src/ScanText.cs         scan pipeline: try each way, score it, straighten, read both ways up
 src/WindowsOcr.cs       Windows' built-in OCR through Windows PowerShell 5.1
 src/FontMatcher.cs      ranks fonts against the scanned letters
 test/                   geometry test and doc image generator
