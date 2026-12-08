@@ -30,17 +30,20 @@ function Wait-Op($op, [Type]$type) {
     $null = $task.Wait(-1)
     $task.Result
 }
-$file = Wait-Op ([Windows.Storage.StorageFile]::GetFileFromPathAsync($ImagePath)) ([Windows.Storage.StorageFile])
-$stream = Wait-Op ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
-$decoder = Wait-Op ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
-$bitmap = Wait-Op ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
 $engine = $null
 if ($Language) { $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage([Windows.Globalization.Language]::new($Language)) }
 if (-not $engine) { $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages() }
 if (-not $engine) { Write-Output 'ERROR: no OCR language installed'; exit 2 }
-$result = Wait-Op ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
-foreach ($line in $result.Lines) { Write-Output ('LINE ' + $line.Text) }
-$stream.Dispose()
+foreach ($path in $ImagePath.Split('|')) {
+    Write-Output 'IMAGE'
+    $file = Wait-Op ([Windows.Storage.StorageFile]::GetFileFromPathAsync($path)) ([Windows.Storage.StorageFile])
+    $stream = Wait-Op ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+    $decoder = Wait-Op ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
+    $bitmap = Wait-Op ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+    $result = Wait-Op ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
+    foreach ($line in $result.Lines) { Write-Output ('LINE ' + $line.Text) }
+    $stream.Dispose()
+}
 ";
 
         public static string LastError = "";
@@ -48,22 +51,37 @@ $stream.Dispose()
         // Returns the recognised lines (empty if nothing was read or OCR is not available).
         public static List<string> Recognize(Bitmap image, string language)
         {
-            List<string> lines = new List<string>();
+            return RecognizeAll(new List<Bitmap> { image }, language)[0];
+        }
+
+        // Reads several images in one go (starting PowerShell is most of the time OCR takes).
+        // Returns one list of lines per image, in the same order.
+        public static List<List<string>> RecognizeAll(IList<Bitmap> images, string language)
+        {
+            List<List<string>> all = new List<List<string>>();
+            foreach (Bitmap b in images) all.Add(new List<string>());
             LastError = "";
+            if (images.Count == 0) return all;
             string dir = Path.Combine(Path.GetTempPath(), "TextOutline");
             Directory.CreateDirectory(dir);
-            string id = Guid.NewGuid().ToString("N");
-            string png = Path.Combine(dir, id + ".png"), ps1 = Path.Combine(dir, "ocr.ps1");
+            List<string> pngs = new List<string>();
+            string ps1 = Path.Combine(dir, "ocr.ps1");
             try
             {
-                image.Save(png, ImageFormat.Png);
+                foreach (Bitmap b in images)
+                {
+                    string png = Path.Combine(dir, Guid.NewGuid().ToString("N") + ".png");
+                    b.Save(png, ImageFormat.Png);
+                    pngs.Add(png);
+                }
                 File.WriteAllText(ps1, Script, new UTF8Encoding(true));
 
                 string exe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),
                                           @"WindowsPowerShell\v1.0\powershell.exe");
                 if (!File.Exists(exe)) exe = "powershell.exe";
                 ProcessStartInfo psi = new ProcessStartInfo(exe,
-                    "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + ps1 + "\" -ImagePath \"" + png + "\"" +
+                    "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + ps1 + "\" -ImagePath \"" +
+                    string.Join("|", pngs.ToArray()) + "\"" +
                     (string.IsNullOrEmpty(language) ? "" : " -Language \"" + language + "\""));
                 psi.UseShellExecute = false;
                 psi.CreateNoWindow = true;
@@ -77,14 +95,16 @@ $stream.Dispose()
                     p.ErrorDataReceived += delegate(object s, DataReceivedEventArgs e) { if (e.Data != null) err += e.Data + " "; };
                     p.BeginErrorReadLine();
                     string outText = p.StandardOutput.ReadToEnd();
-                    if (!p.WaitForExit(60000)) { try { p.Kill(); } catch (Exception) { } LastError = "OCR timed out"; return lines; }
+                    if (!p.WaitForExit(60000)) { try { p.Kill(); } catch (Exception) { } LastError = "OCR timed out"; return all; }
+                    int k = -1, read = 0;
                     foreach (string raw in outText.Split('\n'))
                     {
                         string l = raw.TrimEnd('\r');
-                        if (l.StartsWith("LINE ")) lines.Add(l.Substring(5).Trim());
+                        if (l == "IMAGE") k++;
+                        else if (l.StartsWith("LINE ") && k >= 0 && k < all.Count) { all[k].Add(l.Substring(5).Trim()); read++; }
                         else if (l.StartsWith("ERROR: ")) LastError = l.Substring(7);
                     }
-                    if (lines.Count == 0 && LastError.Length == 0 && err.Trim().Length > 0) LastError = err.Trim();
+                    if (read == 0 && LastError.Length == 0 && err.Trim().Length > 0) LastError = err.Trim();
                 }
             }
             catch (Exception ex)
@@ -93,9 +113,9 @@ $stream.Dispose()
             }
             finally
             {
-                try { File.Delete(png); } catch (Exception) { }
+                foreach (string png in pngs) { try { File.Delete(png); } catch (Exception) { } }
             }
-            return lines;
+            return all;
         }
 
         // Counts the letters and digits in OCR output: used to pick the better of two orientations.
