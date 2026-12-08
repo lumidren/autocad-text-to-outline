@@ -140,6 +140,12 @@ namespace TextOutline
             return Gray(src, out rgb);
         }
 
+        // Gray levels of a picture, plus each pixel's colour as 0xRRGGBB.
+        public static byte[] GrayOf(Bitmap src, out int[] rgb)
+        {
+            return Gray(src, out rgb);
+        }
+
         static byte[] Gray(Bitmap src, out int[] rgb)
         {
             int w = src.Width, h = src.Height;
@@ -285,6 +291,12 @@ namespace TextOutline
             return Grow(r, true).Grow(r, false);
         }
 
+        // Morphological opening: breaks bridges and drops bits thinner than 2r+1 pixels.
+        public InkImage Open(int r)
+        {
+            return Grow(r, false).Grow(r, true);
+        }
+
         InkImage Grow(int r, bool dilate)
         {
             InkImage o = new InkImage(W, H);
@@ -350,6 +362,39 @@ namespace TextOutline
             int min = Math.Max(2, (int)(max * fractionOfLargest));
             InkImage o = new InkImage(W, H);
             for (int i = 0; i < P.Length; i++) o.P[i] = P[i] && areas[label[i]] >= min;
+            return o;
+        }
+
+        // Drops long thin pieces: CAD lines, section cuts and edges drawn over the scan. A piece is a
+        // line when its length is more than 'ratio' times its thickness (letters stay well under 15).
+        public InkImage RemoveLines(double ratio)
+        {
+            int[] label;
+            List<int> areas = Components(out label);
+            int n = areas.Count;
+            double[] sx = new double[n], sy = new double[n], sxx = new double[n], syy = new double[n], sxy = new double[n];
+            for (int i = 0; i < P.Length; i++)
+            {
+                int k = label[i];
+                if (k < 0) continue;
+                double x = i % W, y = i / W;
+                sx[k] += x; sy[k] += y; sxx[k] += x * x; syy[k] += y * y; sxy[k] += x * y;
+            }
+            bool[] line = new bool[n];
+            for (int k = 0; k < n; k++)
+            {
+                double a = areas[k];
+                if (a < 10) continue;
+                double mx = sx[k] / a, my = sy[k] / a;
+                double vxx = (sxx[k] / a) - (mx * mx) + (1 / 12.0), vyy = (syy[k] / a) - (my * my) + (1 / 12.0);
+                double vxy = (sxy[k] / a) - (mx * my);
+                double tr = vxx + vyy, det = (vxx * vyy) - (vxy * vxy);
+                double disc = Math.Sqrt(Math.Max(0, (tr * tr / 4) - det));
+                double l1 = (tr / 2) + disc, l2 = Math.Max(1 / 12.0, (tr / 2) - disc);
+                line[k] = Math.Sqrt(l1 / l2) > ratio;
+            }
+            InkImage o = new InkImage(W, H);
+            for (int i = 0; i < P.Length; i++) o.P[i] = P[i] && !line[label[i]];
             return o;
         }
 
@@ -455,6 +500,15 @@ namespace TextOutline
             return o;
         }
 
+        // Clears the ink under the given mask (for example along the edge of a scan).
+        public InkImage Erase(InkImage mask)
+        {
+            if (mask == null) return this;
+            InkImage o = new InkImage(W, H);
+            for (int i = 0; i < P.Length; i++) o.P[i] = P[i] && !mask.P[i];
+            return o;
+        }
+
         // On level text: keeps only ink pieces that reach into the band of rows and columns holding
         // almost all the ink, so a stray scan point beside the text cannot stretch the text box.
         public InkImage KeepTextBand()
@@ -464,9 +518,15 @@ namespace TextOutline
             int[] rows = new int[H], cols = new int[W];
             for (int y = 0; y < H; y++)
                 for (int x = 0; x < W; x++)
-                    if (P[(y * W) + x]) { rows[y]++; cols[x]++; }
+                    if (P[(y * W) + x]) rows[y]++;
             int r0 = Quantile(rows, total, 0.01), r1 = Quantile(rows, total, 0.99);
-            int c0 = Quantile(cols, total, 0.005), c1 = Quantile(cols, total, 0.995);
+            // Columns are counted on the text rows only, so specks above or below do not widen the line.
+            int inBand = 0;
+            for (int y = r0; y <= r1; y++)
+                for (int x = 0; x < W; x++)
+                    if (P[(y * W) + x]) { cols[x]++; inBand++; }
+            int c0 = Quantile(cols, inBand, 0.005), c1 = Quantile(cols, inBand, 0.995);
+            int core0 = c0, core1 = c1;
             int band = Math.Max(1, r1 - r0);
             r0 -= band / 10; r1 += band / 10;
             c0 -= band / 2; c1 += band / 2;
@@ -487,9 +547,21 @@ namespace TextOutline
                 if (y > maxY[k]) maxY[k] = y;
             }
             bool[] keep = new bool[n];
+            List<int> kept = new List<int>();
             for (int k = 0; k < n; k++)
+            {
                 keep[k] = maxY[k] >= r0 && minY[k] <= r1 && maxX[k] >= c0 && minX[k] <= c1
                           && (maxY[k] - minY[k] >= band / 8 || maxX[k] - minX[k] >= band / 8);
+                if (keep[k]) kept.Add(areas[k]);
+            }
+            // A small piece wholly beyond either end of the line is a stray clump of scan points.
+            if (kept.Count > 2)
+            {
+                kept.Sort();
+                int typical = kept[kept.Count / 2];
+                for (int k = 0; k < n; k++)
+                    if (keep[k] && (maxX[k] < core0 || minX[k] > core1) && areas[k] < typical / 4) keep[k] = false;
+            }
             InkImage o = new InkImage(W, H);
             for (int i = 0; i < P.Length; i++) o.P[i] = P[i] && keep[label[i]];
             return o;
