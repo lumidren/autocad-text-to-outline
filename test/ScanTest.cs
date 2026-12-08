@@ -37,6 +37,8 @@ static class ScanTest
         Scene("engraved capitals in elevation colours (shadow and highlight edges only)", Kind.Engraved,
               "STATION HOUSE", "Times New Roman", FontStyle.Regular, 0, fonts, ocr, false);
 
+        ScreenMapChecks();
+
         // Corner mapping round trip.
         InkImage blank = new InkImage(300, 120);
         PointF q = blank.RotatedPoint(37, 40, 90);
@@ -155,6 +157,34 @@ static class ScanTest
             cap.SetPixel(rnd.Next(W), rnd.Next(H), Color.FromArgb(v, v, v));
         }
         return cap;
+    }
+
+    // TXSCAN ties screen pixels to the drawing from the mouse positions of the two picks.
+    static void ScreenMapChecks()
+    {
+        Console.WriteLine();
+        Console.WriteLine("-- screen grab: mouse positions of the two picks give the pixel-to-drawing map");
+        // A view at 37.5 pixels per unit; window picked from top-right to bottom-left.
+        const double k = 37.5;
+        double across = -18.4, up = -4.56;
+        Point c1 = new Point(1400, 300), c2 = new Point(c1.X + (int)Math.Round(k * across), c1.Y - (int)Math.Round(k * up));
+        string why;
+        ScreenMap m = ScreenMap.Calibrate(c1, c2, across, up, 4, out why);
+        if (Check("  mouse on both corners: map accepted " + why, m != null))
+        {
+            Check(string.Format("  scale {0:F2} pixels per unit (true {1})", m.PixelsPerUnit, k), Math.Abs(m.PixelsPerUnit - k) < 0.1);
+            Check("  grab rectangle lies inside the picked window",
+                  m.Rect.Left == c2.X + 4 && m.Rect.Right == c1.X - 4 && m.Rect.Top == c1.Y + 4 && m.Rect.Bottom == c2.Y - 4);
+            double a, u;
+            m.PixelToView(c2.X - m.Rect.X, c2.Y - m.Rect.Y, out a, out u);          // the second corner
+            Check(string.Format("  second corner maps back to ({0:F2}, {1:F2}) units", a, u),
+                  Math.Abs(a - across) < 0.03 && Math.Abs(u - up) < 0.03);
+        }
+        // Object snap pulled the second point 20 pixels away from the mouse.
+        Check("  mouse off the picked corner (snap): map refused",
+              ScreenMap.Calibrate(c1, new Point(c2.X, c2.Y + 20), across, up, 4, out why) == null);
+        Check("  typed coordinates (mouse left where it was): map refused",
+              ScreenMap.Calibrate(c1, c1, across, up, 4, out why) == null);
     }
 
     enum Kind { Intensity, LettersAndLines, Engraved }
