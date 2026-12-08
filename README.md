@@ -63,11 +63,11 @@ Pick the file for your AutoCAD version. Click it and the download starts:
 
 | Your AutoCAD | Download |
 |---|---|
-| **2019 – 2024** (including 2020) | **👉 [TextOutline.dll](https://github.com/lumidren/autocad-text-to-outline/releases/download/v1.3.0/TextOutline.dll)** |
-| **2025 – 2026** | **👉 [TextOutline-AutoCAD-2025-2026.dll](https://github.com/lumidren/autocad-text-to-outline/releases/download/v1.3.0/TextOutline-AutoCAD-2025-2026.dll)** |
-| **2027 and newer** | **👉 [TextOutline-AutoCAD-2027.dll](https://github.com/lumidren/autocad-text-to-outline/releases/download/v1.3.0/TextOutline-AutoCAD-2027.dll)** |
+| **2019 – 2024** (including 2020) | **👉 [TextOutline.dll](https://github.com/lumidren/autocad-text-to-outline/releases/download/v1.3.1/TextOutline.dll)** |
+| **2025 – 2026** | **👉 [TextOutline-AutoCAD-2025-2026.dll](https://github.com/lumidren/autocad-text-to-outline/releases/download/v1.3.1/TextOutline-AutoCAD-2025-2026.dll)** |
+| **2027 and newer** | **👉 [TextOutline-AutoCAD-2027.dll](https://github.com/lumidren/autocad-text-to-outline/releases/download/v1.3.1/TextOutline-AutoCAD-2027.dll)** |
 
-If a link doesn't start a download, open the [v1.3.0 release](https://github.com/lumidren/autocad-text-to-outline/releases/tag/v1.3.0)
+If a link doesn't start a download, open the [v1.3.1 release](https://github.com/lumidren/autocad-text-to-outline/releases/tag/v1.3.1)
 and click the file name under **Assets**. The steps below call the file `TextOutline.dll`. If you downloaded
 one of the other two, use that name instead.
 
@@ -191,6 +191,8 @@ engraved or raised lettering on plates, stone or metal.
    - **Engraved or raised text:** colour it by **elevation** with a narrow range around the surface, so the
      letters' depth shows as a different colour.
 2. Type **`TXSCAN`** and draw a window around **one line** of text. Leave a little space around it.
+   **Click both corners with the mouse** and keep the AutoCAD window uncovered: `TXSCAN` reads the screen
+   itself inside that window, so it sees the point cloud exactly as you do. (Object snap is off while you pick.)
 3. `TXSCAN` grabs that window as shown on screen. It compares every point with the surface **around it**, so
    letters are found even when they differ only a little in colour, in dense noisy scans, across a colour
    ramp, or where the scan fades from one side to the other. Engraved letters that show only as a shadow
@@ -268,7 +270,8 @@ Good to know:
 | *"font file not found (romans.shx)"* | AutoCAD can't find that SHX file either. Add its folder in **OPTIONS → Files → Support File Search Path**, or set `FONTALT` to a font you have. |
 | *"N character(s) are not in their SHX font"* | The font has no letter for those characters (AutoCAD shows them as `?` or blank). Use a font that has them. |
 | Curves look jagged on big text | `TXQUALITY` → **Fine**, then convert again. |
-| `TXSCAN`: *"No letters found"* | Zoom in closer and change the point cloud colours so the letters stand out (intensity for paint, elevation for engraving). Look at the images saved in `%TEMP%\TextOutline\`. |
+| `TXSCAN`: *"No letters found"* | Check the first line says `TXSCAN 1.3.1` or newer: after replacing the DLL, **restart AutoCAD** before `NETLOAD` (AutoCAD keeps the old one loaded). Click both corners with the mouse. Zoom in closer and change the point cloud colours so the letters stand out (intensity for paint, elevation for engraving). Look at the pictures and `txscan-log.txt` saved in `%TEMP%\TextOutline\`. |
+| `TXSCAN`: *"The screen itself was not used"* | The corners were typed or snapped, so the mouse was not on them. Run it again and click both corners. |
 | `TXSCAN`: *"Windows OCR could not read it"* | Type the text in the dialog yourself. Font matching still works. To have it read automatically, add a language with text recognition in Windows **Settings → Time & language → Language**. |
 | `TXSCAN` polylines are slightly off the scan | Use a window that holds only the text line, with no other markings, then try again. |
 | Outline doesn't sit exactly on the text, or a *"proportions differ"* message | Please [open an issue](../../issues) with the font name, height, width factor and a screenshot. |
@@ -296,8 +299,14 @@ More detail: **[full user manual](docs/USER-MANUAL.md)**.
    equals the text height, then gets the width factor, oblique angle, mirroring, Fit/Aligned stretch,
    rotation and plane. The font file is found like AutoCAD does it, through the support paths and then `FONTALT`.
 7. **`TXSCAN`** (`src/Scan*.cs`, `src/FontMatcher.cs`, `src/WindowsOcr.cs`):
-   - **Capture:** `GraphicsSystem.View.GetSnapshot` grabs the window as drawn. `WorldToDeviceMatrix` maps its
-     pixels back to the drawing.
+   - **Capture** (`src/ScanScreen.cs`): the screen itself is grabbed inside the picked window, because a fresh
+     off-screen render of the view may hold few or none of a point cloud's points (AutoCAD draws them in
+     steps). The pixels are tied to the drawing from the mouse positions of the two picks alone: in a
+     parallel view one unit across and one unit up cover the same number of pixels, so the two picks give
+     that scale twice, and when both agree the mouse was truly on the picked points. Snaps and dynamic input
+     are off while picking. The grab is taken at once and again after a redraw without the grid;
+     `GraphicsSystem.View.GetSnapshot` with `WorldToDeviceMatrix` is the third try. The picture whose letters
+     look most like text is used.
    - **Letter points, several ways** (`src/ScanSurface.cs`), because no single split works on every scan:
      - *threshold*: the plain view background between points is the most common colour. Only real points
        are split into letter and surface by median and spread (letters are the clear outliers; Otsu fails
@@ -372,6 +381,7 @@ src/ShxFont.cs          reads SHX fonts and draws their letter strokes
 src/ScanCommands.cs     TXSCAN: view capture, placement over the scan, text style
 src/ScanDialog.cs       TXSCAN dialog: text, top 5 fonts, overlay preview
 src/ScanImage.cs        letter image clean-up: point classification, gap fill, straightening
+src/ScanScreen.cs       screen grab of the picked window, tied to the drawing by the two mouse picks
 src/ScanSurface.cs      letters vs the surface around them: colour ramps, noise, fading, engraving
 src/ScanText.cs         scan pipeline: try each way, score it, straighten, read both ways up
 src/WindowsOcr.cs       Windows' built-in OCR through Windows PowerShell 5.1
