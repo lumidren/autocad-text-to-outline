@@ -59,6 +59,89 @@ namespace TextOutline
         }
     }
 
+    // A font as the user sets it by hand: a TrueType family or an SHX file, with Bold and Italic
+    // switched on or off. Turns that into the nearest font the family really has.
+    public static class FontChoice
+    {
+        public const double SlantDeg = 15;      // slant that stands in for italic where a font has none
+
+        // The name a font is listed under: the family for TrueType, the file for SHX.
+        public static string FamilyOf(FontCandidate f)
+        {
+            return f.IsShx ? f.Name : f.Family.Name;
+        }
+
+        // Every family once, in alphabetical order (TrueType and SHX together).
+        public static List<string> Families(IList<FontCandidate> fonts)
+        {
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            List<string> names = new List<string>();
+            foreach (FontCandidate f in fonts)
+                if (seen.Add(FamilyOf(f))) names.Add(FamilyOf(f));
+            names.Sort(StringComparer.CurrentCultureIgnoreCase);
+            return names;
+        }
+
+        // What can be switched for a family: bold on, bold off, and whether italic is a real italic
+        // face (otherwise it is a slant).
+        public static void Abilities(IList<FontCandidate> fonts, string family, out bool isShx, out bool hasBold,
+                                     out bool hasNotBold, out bool hasItalic)
+        {
+            isShx = hasBold = hasNotBold = hasItalic = false;
+            foreach (FontCandidate f in fonts)
+            {
+                if (!string.Equals(FamilyOf(f), family, StringComparison.OrdinalIgnoreCase)) continue;
+                if (f.IsShx) { isShx = true; hasNotBold = true; return; }
+                if ((f.Style & FontStyle.Bold) != 0) hasBold = true; else hasNotBold = true;
+                if ((f.Style & FontStyle.Italic) != 0) hasItalic = true;
+            }
+        }
+
+        // The font for a family with Bold and Italic as asked, as near as the family allows. slantDeg
+        // is the slant to add (italic on a font without an italic face). note says what could not be
+        // done as asked ("" when everything could). Null if the family is not in the list.
+        public static FontCandidate Resolve(IList<FontCandidate> fonts, string family, bool bold, bool italic,
+                                            out double slantDeg, out string note)
+        {
+            slantDeg = 0;
+            note = "";
+            List<FontCandidate> own = new List<FontCandidate>();
+            foreach (FontCandidate f in fonts)
+                if (string.Equals(FamilyOf(f), family, StringComparison.OrdinalIgnoreCase)) own.Add(f);
+            if (own.Count == 0) return null;
+
+            if (own[0].IsShx)
+            {
+                if (bold) note = "SHX fonts have no bold";
+                if (italic)
+                {
+                    slantDeg = SlantDeg;
+                    note += (note.Length > 0 ? "; " : "") + "italic is a " + SlantDeg + " degree slant on SHX fonts";
+                }
+                return own[0];
+            }
+
+            bool hasBold = own.Exists(delegate(FontCandidate f) { return (f.Style & FontStyle.Bold) != 0; });
+            bool hasNotBold = own.Exists(delegate(FontCandidate f) { return (f.Style & FontStyle.Bold) == 0; });
+            if (bold && !hasBold) { bold = false; note = family + " has no bold"; }
+            if (!bold && !hasNotBold) { bold = true; note = family + " only comes in bold"; }
+
+            FontStyle weight = bold ? FontStyle.Bold : FontStyle.Regular;
+            FontCandidate plain = own.Find(delegate(FontCandidate f) { return f.Style == weight; });
+            FontCandidate slanted = own.Find(delegate(FontCandidate f) { return f.Style == (weight | FontStyle.Italic); });
+            if (italic)
+            {
+                if (slanted != null) return slanted;
+                slantDeg = SlantDeg;
+                note += (note.Length > 0 ? "; " : "") + family + " has no italic, so it is slanted " + SlantDeg + " degrees";
+                return plain;
+            }
+            if (plain != null) return plain;
+            note += (note.Length > 0 ? "; " : "") + family + " only comes in italic";
+            return slanted;
+        }
+    }
+
     public sealed class FontMatch
     {
         public FontCandidate Font;
@@ -233,6 +316,31 @@ namespace TextOutline
             List<FontMatch> down = Rank(scan.Level.Flip180(), text, fonts, top);
             double su = up.Count > 0 ? up[0].Score : 0, sd = down.Count > 0 ? down[0].Score : 0;
             if (sd <= su) return up;
+            ScanText.SetAngle(scan, scan.AngleDeg + 180);
+            return down;
+        }
+
+        // Fits one given font to the scan, scored like Rank scores it (for a font picked by hand).
+        // Null if the font cannot draw the text.
+        public static FontMatch Fit(InkImage scan, string text, FontCandidate f, double slantDeg)
+        {
+            if (f == null || scan == null || string.IsNullOrEmpty(text) || text.Trim().Length == 0) return null;
+            Rectangle sb = scan.InkBounds();
+            if (sb.Width < 2 || sb.Height < 2) return null;
+            InkImage s = scan.Crop(sb);
+            Frame fine = new Frame(s, WorkHeight);
+            FontMatch m = Try(f, text.Trim(), slantDeg, s.StrokeWidth() / s.H, FineEm, fine);
+            if (m != null) Refine(m, fine.Target, fine.Grown, fine.Dist);
+            return m;
+        }
+
+        // The same both ways up, keeping the better (for when OCR could not tell). Turns the scan in
+        // place when upside down fits better.
+        public static FontMatch FitBothWays(ScanResult scan, string text, FontCandidate f, double slantDeg)
+        {
+            FontMatch up = Fit(scan.Level, text, f, slantDeg);
+            FontMatch down = Fit(scan.Level.Flip180(), text, f, slantDeg);
+            if (down == null || (up != null && down.Score <= up.Score)) return up;
             ScanText.SetAngle(scan, scan.AngleDeg + 180);
             return down;
         }
