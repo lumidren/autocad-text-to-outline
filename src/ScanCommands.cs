@@ -34,17 +34,25 @@ namespace TextOutline
 
         static void Run(Document doc)
         {
-            Database db = doc.Database;
             Editor ed = doc.Editor;
-
             if (System.Convert.ToInt32(AcApp.GetSystemVariable("PERSPECTIVE")) != 0)
             {
                 ed.WriteMessage("\nTurn perspective off first (PERSPECTIVE = 0), then run TXSCAN again.\n");
                 return;
             }
+            ed.WriteMessage("\nTXSCAN {0}. Zoom so the text fills a good part of the screen. One window can hold " +
+                            "several lines of text; leave a little space around them.", VersionText());
 
-            ed.WriteMessage("\nTXSCAN {0}. Zoom so the text fills a good part of the screen. Leave a little space around it.",
-                            VersionText());
+            // One window is meant to be enough. Only when nothing at all was found in it does the
+            // prompt come back, so the command does not have to be typed again.
+            while (Once(doc)) ed.WriteMessage("\nDraw the window again, or press Esc to stop.");
+        }
+
+        // One window: capture, find and read the text, dialog, draw. True = nothing was found, pick again.
+        static bool Once(Document doc)
+        {
+            Database db = doc.Database;
+            Editor ed = doc.Editor;
 
             // 1. Pick the window and take pictures of it. Snaps and dynamic input are off while picking,
             // so the mouse is exactly on the picked corners and nothing is drawn over the scan: the
@@ -55,13 +63,13 @@ namespace TextOutline
             object snap = SetVar("SNAPMODE", 0), dyn = SetVar("DYNMODE", 0), grid = null;
             try
             {
-                PromptPointResult p1 = ed.GetPoint("\nFirst corner of a window around one line of text: ");
+                PromptPointResult p1 = ed.GetPoint("\nFirst corner of a window around the text: ");
                 System.Drawing.Point c1 = System.Windows.Forms.Cursor.Position;
-                if (p1.Status != PromptStatus.OK) return;
+                if (p1.Status != PromptStatus.OK) return false;
                 PromptCornerOptions pco = new PromptCornerOptions("\nOther corner: ", p1.Value);
                 PromptPointResult p2 = ed.GetCorner(pco);
                 System.Drawing.Point c2 = System.Windows.Forms.Cursor.Position;
-                if (p2.Status != PromptStatus.OK) return;
+                if (p2.Status != PromptStatus.OK) return false;
 
                 Matrix3d ucs = ed.CurrentUserCoordinateSystem;
                 Point3d w1 = p1.Value.TransformBy(ucs), w2 = p2.Value.TransformBy(ucs);
@@ -88,7 +96,7 @@ namespace TextOutline
             if (caps.Count == 0)
             {
                 ed.WriteMessage("\nCould not take a picture of that window ({0}).\n", string.Join("; ", notes.ToArray()));
-                return;
+                return true;
             }
 
             // 2. Find the letters in each picture; keep the one where they look most like text.
@@ -112,9 +120,9 @@ namespace TextOutline
                 ed.WriteMessage("\nNo letters found in that window. Zoom in closer, or change the point cloud colours " +
                                 "so the letters stand out (intensity for painted text, elevation for engraved text).\n");
                 SaveDebug(caps, cap, scan, notes, ed);
-                return;
+                return true;
             }
-            ed.WriteMessage("\nLetters found ({0}).", Describe(scan));
+            ed.WriteMessage("\nFound {0} line{1} of text ({2}).", scan.Lines.Count, scan.Lines.Count == 1 ? "" : "s", ScanText.Describe(scan));
             if (scan.Text.Length == 0)
             {
                 ed.WriteMessage("\nWindows OCR could not read it{0}. Type the text in the dialog.",
@@ -122,35 +130,45 @@ namespace TextOutline
                 SaveDebug(caps, cap, scan, notes, ed);
             }
 
-            // 3. Let the user confirm the text and pick one of the best fonts.
+            // 3. One dialog for everything in the window: every line's text, the way the letters were
+            // found, the font (best matches or any other), Bold and Italic.
             List<FontCandidate> fonts = Fonts(db);
             ScanDialog dlg = new ScanDialog(scan, fonts, keepText);
-            if (AcApp.ShowModalDialog(dlg) != System.Windows.Forms.DialogResult.OK || dlg.Chosen == null) return;
+            if (AcApp.ShowModalDialog(dlg) != System.Windows.Forms.DialogResult.OK || dlg.Choices.Count == 0) return false;
             keepText = dlg.KeepText;
-            FontMatch m = dlg.Chosen;
-            string text = dlg.TextValue;
 
-            // 4. Place real text in that font over the scan, then explode it to polylines.
-            PointF[] c = scan.Corners();                 // bottom-left, bottom-right, top-right, top-left
-            Point3d bl = cap.PixelToWorld(c[0]), br = cap.PixelToWorld(c[1]), tl = cap.PixelToWorld(c[3]);
+            // 4. Place real text in the chosen font over each line of the scan, then explode it to polylines.
             Vector3d normal = cap.ViewNormal;
-
             Report report = new Report();
+            int placed = 0;
             using (Transaction tr = db.TransactionManager.StartTransaction())
             {
                 BlockTableRecord space = (BlockTableRecord)tr.GetObject(db.CurrentSpaceId, OpenMode.ForWrite);
-                ObjectId styleId = Styles.FindOrCreate(db, tr, m.Font);
-                DBText txt = Placement.Create(text, styleId, m, bl, br, tl, normal, space, tr);
-                if (txt == null) { ed.WriteMessage("\nThe text could not be placed.\n"); return; }
-
-                bool ok = Converter.Convert(txt, txt, space, tr, report);
-                if (ok && !keepText && report.Polylines > 0) txt.Erase();
+                foreach (LineChoice choice in dlg.Choices)
+                {
+                    PointF[] box = choice.Line.Corners();       // bottom-left, bottom-right, top-right, top-left
+                    Point3d bl = cap.PixelToWorld(box[0]), br = cap.PixelToWorld(box[1]), tl = cap.PixelToWorld(box[3]);
+                    ObjectId styleId = Styles.FindOrCreate(db, tr, choice.Match.Font);
+                    DBText txt = Placement.Create(choice.Text, styleId, choice.Match, bl, br, tl, normal, space, tr);
+                    if (txt == null)
+                    {
+                        ed.WriteMessage("\n\"{0}\" could not be placed.", choice.Text);
+                        continue;
+                    }
+                    int before = report.Polylines;
+                    bool ok = Converter.Convert(txt, txt, space, tr, report);
+                    if (ok && !keepText && report.Polylines > before) txt.Erase();
+                    placed++;
+                    ed.WriteMessage("\n\"{0}\" in {1}{2}, match {3:P0}.", choice.Text, choice.Match.Font.Name,
+                                    choice.Match.ObliqueDeg != 0 ? " slanted" : "", choice.Match.Score);
+                }
                 tr.Commit();
             }
 
-            ed.WriteMessage("\nTXSCAN: \"{0}\" in {1}, match {2:P0}. Created {3} polyline(s){4}.\n",
-                            text, m.Font.Name, m.Score, report.Polylines, keepText ? " and kept the text" : "");
+            ed.WriteMessage("\nTXSCAN: {0} line{1} drawn, {2} polyline(s){3}.\n", placed, placed == 1 ? "" : "s",
+                            report.Polylines, keepText ? ", text kept" : "");
             if (report.Failed > 0) ed.WriteMessage("Could not convert: {0}\n", report.LastError);
+            return false;
         }
 
         // Installed TrueType fonts plus every SHX font AutoCAD can find (its Fonts folder and support paths).
@@ -192,21 +210,9 @@ namespace TextOutline
             return list;
         }
 
-        static string Describe(ScanResult scan)
-        {
-            switch (scan.Method.Replace("-thin", ""))
-            {
-                case "lighter": return "points lighter than the surface around them";
-                case "darker": return "points darker than the surface around them";
-                case "edges": return "shadow and highlight edges of engraved letters";
-                case "points": return "the only points in the window";
-                default: return scan.LightLetters ? "light letters" : "dark letters";
-            }
-        }
-
         static bool Found(ScanResult r)
         {
-            return r != null && r.Level != null && r.Level.W >= 8 && r.Level.H >= 6;
+            return r != null && r.Lines.Count > 0 && r.Level != null && r.Level.W >= 8 && r.Level.H >= 6;
         }
 
         static string VersionText()
