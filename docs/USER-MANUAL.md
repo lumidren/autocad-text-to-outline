@@ -59,13 +59,13 @@ Express Tools are **not** needed.
 
 ## 2. Installing the plugin
 
-**Download** the DLL for your AutoCAD version from the [v1.3.1 release](https://github.com/lumidren/autocad-text-to-outline/releases/tag/v1.3.1):
+**Download** the DLL for your AutoCAD version from the [v1.4.0 release](https://github.com/lumidren/autocad-text-to-outline/releases/tag/v1.4.0):
 
 | Your AutoCAD | File |
 |---|---|
-| 2019 – 2024 (including 2020) | [`TextOutline.dll`](https://github.com/lumidren/autocad-text-to-outline/releases/download/v1.3.1/TextOutline.dll) |
-| 2025 – 2026 | [`TextOutline-AutoCAD-2025-2026.dll`](https://github.com/lumidren/autocad-text-to-outline/releases/download/v1.3.1/TextOutline-AutoCAD-2025-2026.dll) |
-| 2027 and newer | [`TextOutline-AutoCAD-2027.dll`](https://github.com/lumidren/autocad-text-to-outline/releases/download/v1.3.1/TextOutline-AutoCAD-2027.dll) |
+| 2019 – 2024 (including 2020) | [`TextOutline.dll`](https://github.com/lumidren/autocad-text-to-outline/releases/download/v1.4.0/TextOutline.dll) |
+| 2025 – 2026 | [`TextOutline-AutoCAD-2025-2026.dll`](https://github.com/lumidren/autocad-text-to-outline/releases/download/v1.4.0/TextOutline-AutoCAD-2025-2026.dll) |
+| 2027 and newer | [`TextOutline-AutoCAD-2027.dll`](https://github.com/lumidren/autocad-text-to-outline/releases/download/v1.4.0/TextOutline-AutoCAD-2027.dll) |
 
 This manual calls the file `TextOutline.dll`. If you downloaded one of the other two, use its name instead.
 
@@ -290,19 +290,27 @@ painted markings, signs, and engraved or raised plates.
    a good part of the screen.
 2. Make the letters stand out. Colour the point cloud by **intensity** or true colour for painted text, or by
    **elevation** with a narrow range around the surface for engraved or raised text.
-3. Type **`TXSCAN`** and draw a window around **one line** of text, with a little space around it.
-   **Click both corners with the mouse** and keep the AutoCAD window uncovered: `TXSCAN` reads the screen
-   itself inside the window, so it sees the scan as you do. The first line it prints is its version.
-4. A dialog shows the letters found (straightened) and the text Windows read. Letters are compared with the
-   surface around them, so they are found in dense noisy scans, across colour ramps and where the scan fades.
-   CAD lines in the window are ignored. Correct the text if needed and click **Match fonts**.
-5. The five closest fonts are listed with a score. They come from all TrueType fonts in Windows and all SHX fonts
-   AutoCAD can find. Click one to preview it over the scan: black = agree, grey = scan only, red = font only.
-6. Click **Draw polylines**. A text style named `TXSCAN <font>` is created. The text is placed exactly over the
-   scanned letters and exploded like `TX`. Tick **Keep the text object as well** to keep the TEXT too.
+3. Type **`TXSCAN`** and draw **one window around all the text**, one line or several, with a little space
+   around it. **Click both corners with the mouse** and keep the AutoCAD window uncovered: `TXSCAN` reads the
+   screen itself inside the window, so it sees the scan as you do. The first line it prints is its version.
+   If nothing is found, the window prompt comes straight back; Esc stops.
+4. One dialog shows **every line of text found**. Select a line to see its letters (straightened) and the text
+   Windows read; correct the text if needed, and untick a line to leave it out. If the letters look wrong,
+   choose another way under **Letters found by**: the same window is read again.
+5. The five closest fonts are listed with a score, and the best is taken. They come from all TrueType fonts
+   in Windows and all SHX fonts AutoCAD can find. The preview shows the font over the scan: black = agree,
+   grey = scan only, red = font only.
+   - **Font:** choose any other font from the list if the detected one is not right.
+   - **Bold** / **Italic:** tick to apply, untick to remove. They start as detected. A family without bold
+     greys the Bold box out. A font without an italic face, and every SHX font, is slanted 15° instead.
+   - **Same font for all lines:** untick it to give each line its own font.
+6. Click **Draw polylines**. For each ticked line a text style named `TXSCAN <font>` is created. The text is
+   placed exactly over the scanned letters and exploded like `TX`. Tick **Keep the text object as well** to
+   keep the TEXT too.
 
 Limits: only fonts installed on this PC can be found, so a missing font gives the closest look-alike. Some
-fonts share letter shapes and score alike. Use one straight line of text at a time. Reading the text needs
+fonts share letter shapes and score alike. Lines must be straight, parallel and clearly apart; very small
+text beside big text needs its own window. Reading the text needs
 Windows 10/11 text recognition for your language. Without it, type the text yourself. Engraved capitals are
 often found but not read; type them and font matching still runs. If no letters are found or read, `TXSCAN`
 saves what it saw to `%TEMP%\TextOutline\`, with `txscan-log.txt` listing every way it tried.

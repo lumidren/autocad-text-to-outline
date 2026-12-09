@@ -63,11 +63,11 @@ Pick the file for your AutoCAD version. Click it and the download starts:
 
 | Your AutoCAD | Download |
 |---|---|
-| **2019 – 2024** (including 2020) | **👉 [TextOutline.dll](https://github.com/lumidren/autocad-text-to-outline/releases/download/v1.3.1/TextOutline.dll)** |
-| **2025 – 2026** | **👉 [TextOutline-AutoCAD-2025-2026.dll](https://github.com/lumidren/autocad-text-to-outline/releases/download/v1.3.1/TextOutline-AutoCAD-2025-2026.dll)** |
-| **2027 and newer** | **👉 [TextOutline-AutoCAD-2027.dll](https://github.com/lumidren/autocad-text-to-outline/releases/download/v1.3.1/TextOutline-AutoCAD-2027.dll)** |
+| **2019 – 2024** (including 2020) | **👉 [TextOutline.dll](https://github.com/lumidren/autocad-text-to-outline/releases/download/v1.4.0/TextOutline.dll)** |
+| **2025 – 2026** | **👉 [TextOutline-AutoCAD-2025-2026.dll](https://github.com/lumidren/autocad-text-to-outline/releases/download/v1.4.0/TextOutline-AutoCAD-2025-2026.dll)** |
+| **2027 and newer** | **👉 [TextOutline-AutoCAD-2027.dll](https://github.com/lumidren/autocad-text-to-outline/releases/download/v1.4.0/TextOutline-AutoCAD-2027.dll)** |
 
-If a link doesn't start a download, open the [v1.3.1 release](https://github.com/lumidren/autocad-text-to-outline/releases/tag/v1.3.1)
+If a link doesn't start a download, open the [v1.4.0 release](https://github.com/lumidren/autocad-text-to-outline/releases/tag/v1.4.0)
 and click the file name under **Assets**. The steps below call the file `TextOutline.dll`. If you downloaded
 one of the other two, use that name instead.
 
@@ -183,37 +183,59 @@ SHX arcs stay true arcs. They are only split into segments when the text is stre
 Use this for letters that exist only as scan points: road and floor markings, signs, painted labels,
 engraved or raised lettering on plates, stone or metal.
 
-![TXSCAN dialog on a simulated scan of engraved Times New Roman text](docs/txscan-dialog.png)
+**One window is enough.** Draw one window around all the text, even several lines: `TXSCAN` splits it into
+lines, reads each one, and everything else happens in one dialog.
+
+![TXSCAN dialog on a simulated scan with two lines of text](docs/txscan-dialog.png)
 
 1. **Show the letters clearly.** Look at the surface straight on (`PLAN`, or a view facing it). Turn perspective
    off and zoom so the text fills a good part of the screen.
    - **Painted text:** colour the point cloud by **intensity** or true colour, so the paint stands out.
    - **Engraved or raised text:** colour it by **elevation** with a narrow range around the surface, so the
      letters' depth shows as a different colour.
-2. Type **`TXSCAN`** and draw a window around **one line** of text. Leave a little space around it.
-   **Click both corners with the mouse** and keep the AutoCAD window uncovered: `TXSCAN` reads the screen
+2. Type **`TXSCAN`** and draw **one window around the text**, one line or several. Leave a little space
+   around it. **Click both corners with the mouse** and keep the AutoCAD window uncovered: `TXSCAN` reads the screen
    itself inside that window, so it sees the point cloud exactly as you do. (Object snap is off while you pick.)
 3. `TXSCAN` grabs that window as shown on screen. It compares every point with the surface **around it**, so
    letters are found even when they differ only a little in colour, in dense noisy scans, across a colour
    ramp, or where the scan fades from one side to the other. Engraved letters that show only as a shadow
    edge and a lit edge are found too. CAD lines and the scan's own edge in the window are ignored. It joins
-   the points into solid letters and straightens the line. Windows' built-in text recognition then reads it,
-   with nothing to install.
-4. The dialog shows the letters it found and the text it read. **Correct the text if needed** and click
-   **Match fonts**.
-5. It compares the scan with **every font AutoCAD can use**: all TrueType fonts installed in Windows, and
-   every SHX font in AutoCAD's Fonts folder and support paths. The **five best** are listed with a score.
-   Click one to see it drawn over the scan: **black** = font and scan agree, **grey** = scan only,
-   **red** = font only.
-6. Click **Draw polylines**. `TXSCAN` creates a text style for that font and places text exactly over the
-   scanned letters: same box, direction and plane. It then explodes the text to polylines like `TX`:
-   closed outlines for TrueType, strokes for SHX. Tick **Keep the text object as well** to keep the TEXT too.
+   the points into solid letters, straightens them and **splits them into lines of text**. Windows' built-in
+   text recognition then reads every line, with nothing to install.
+4. The dialog lists **every line it found**. Select a line to see its letters and its text. **Correct the text
+   if needed**, and untick a line to leave it out.
+   - **Letters look wrong?** Choose another way under **Letters found by** (lighter points, darker points,
+     engraving edges...). The same window is read again; you do not pick it again.
+5. **The font.** It compares the scan with **every font AutoCAD can use**: all TrueType fonts installed in
+   Windows, and every SHX font in AutoCAD's Fonts folder and support paths. The **five best** are listed
+   with a score, and the best one is taken.
+   - **Not the right font?** Choose any other under **Font**. The list holds every font AutoCAD can use.
+   - **Bold** and **Italic**: tick to apply, untick to remove. They start as detected.
+   - The preview shows the font over the scan: **black** = font and scan agree, **grey** = scan only,
+     **red** = font only.
+   - **Same font for all lines** is ticked by default. Untick it and each line gets its own best match
+     (and its own Font, Bold and Italic).
+6. Click **Draw polylines**. For every ticked line `TXSCAN` creates a text style for its font and places text
+   exactly over the scanned letters: same box, direction and plane. It then explodes the text to polylines
+   like `TX`: closed outlines for TrueType, strokes for SHX. Tick **Keep the text object as well** to keep
+   the TEXT too.
+
+If nothing at all is found in the window, the prompt for the window comes straight back (Esc stops).
+
+Bold and Italic, edge cases:
+- **A family without a bold style** (or one that only comes in bold): the Bold box is greyed out.
+- **A family without an italic face:** Italic slants the letters 15° instead (AutoCAD's obliquing angle).
+- **SHX fonts** have no bold. Italic is a 15° slant.
+- If the best match was found **slanted**, Italic starts ticked; untick it to draw the letters upright.
 
 Good to know:
 - **Only fonts on this PC can be found.** If the real font isn't installed, you get the closest look-alike.
 - Some fonts share the same letter shapes, so they score alike. For example, Verdana and MS Reference Sans
   Serif, or Times New Roman and the Latin letters of Microsoft Himalaya.
-- One line at a time. Straight text on a flat surface works best. Curved text, or text seen at an angle, doesn't fit one font well.
+- Lines must be parallel and have a clear gap between them. A line under a quarter of the tallest line's
+  height counts as marks (dots, accents), not as a line: give very small text its own window.
+- A full stop or comma next to much bigger letters can be lost as a speck: add it to the text yourself.
+- Straight text on a flat surface works best. Curved text, or text seen at an angle, doesn't fit one font well.
 - Upside-down text is detected. It takes a few seconds to compare about 1,300 font styles.
 - If nothing is found or read, `TXSCAN` saves what it saw to `%TEMP%\TextOutline\` (the capture, the letters,
   and `txscan-log.txt` with every way it tried) so you can check the colours.
@@ -270,7 +292,7 @@ Good to know:
 | *"font file not found (romans.shx)"* | AutoCAD can't find that SHX file either. Add its folder in **OPTIONS → Files → Support File Search Path**, or set `FONTALT` to a font you have. |
 | *"N character(s) are not in their SHX font"* | The font has no letter for those characters (AutoCAD shows them as `?` or blank). Use a font that has them. |
 | Curves look jagged on big text | `TXQUALITY` → **Fine**, then convert again. |
-| `TXSCAN`: *"No letters found"* | Check the first line says `TXSCAN 1.3.1` or newer: after replacing the DLL, **restart AutoCAD** before `NETLOAD` (AutoCAD keeps the old one loaded). Click both corners with the mouse. Zoom in closer and change the point cloud colours so the letters stand out (intensity for paint, elevation for engraving). Look at the pictures and `txscan-log.txt` saved in `%TEMP%\TextOutline\`. |
+| `TXSCAN`: *"No letters found"* | Check the first line says `TXSCAN 1.4.0` or newer: after replacing the DLL, **restart AutoCAD** before `NETLOAD` (AutoCAD keeps the old one loaded). Click both corners with the mouse. Zoom in closer and change the point cloud colours so the letters stand out (intensity for paint, elevation for engraving). Look at the pictures and `txscan-log.txt` saved in `%TEMP%\TextOutline\`. |
 | `TXSCAN`: *"The screen itself was not used"* | The corners were typed or snapped, so the mouse was not on them. Run it again and click both corners. |
 | `TXSCAN`: *"Windows OCR could not read it"* | Type the text in the dialog yourself. Font matching still works. To have it read automatically, add a language with text recognition in Windows **Settings → Time & language → Language**. |
 | `TXSCAN` polylines are slightly off the scan | Use a window that holds only the text line, with no other markings, then try again. |
@@ -321,13 +343,22 @@ More detail: **[full user manual](docs/USER-MANUAL.md)**.
      - *edges*: lighter and darker together, joined: engraved letters lit from one side.
    - **Clean-up and straightening:** pieces touching the window edge, the empty view beyond the scan's edge,
      long thin pieces (CAD lines) and specks are dropped. The line is straightened by the sharpest row profile.
-   - **Picking the right way:** each result is scored on how much it looks like one line of letters: ink in
-     pieces as tall as the line, about two stroke crossings per letter along the middle rows, few specks, and
-     a fair share of the window.
-   - **Reading:** Windows OCR, through Windows PowerShell 5.1, reads the three best results both ways up in
-     one run. Readings with stray marks, or far too short for the line's length, are ignored. Lowercase text
-     is bottom-heavy (little ink above x-height), which settles which way up it is when the readings disagree.
-     A `-thin` winner gets its strokes back from the halfway cut for font matching.
+   - **Lines:** the straightened ink is split where its rows are empty. A run of ink rows is a line when it
+     is at least a quarter as tall as the tallest and holds a fair share of ink; shorter runs are dots and
+     accents. Each gap between lines is shared half and half, so dots and descenders stay with their line.
+     Every line then carries its own letters, box and direction, so each is placed on its own.
+   - **Picking the right way:** each result is scored on how much it looks like lines of letters (each line
+     weighted by its ink): ink in pieces as tall as their line, about two stroke crossings per letter along
+     the middle rows, few specks, and a fair share of the window. The other results stay available in the
+     dialog, so a wrong pick is corrected without a new window.
+   - **Reading:** Windows OCR, through Windows PowerShell 5.1, reads every line of the three best results
+     both ways up in one run, each line as its own picture (a small line next to a big one is otherwise
+     skipped). Readings with stray marks, or far too short for the line's length, are ignored. Lowercase
+     text is bottom-heavy (little ink above x-height), which settles which way up it is when the readings
+     disagree. A `-thin` winner gets its strokes back from the halfway cut for font matching.
+   - **Font by hand:** a font chosen in the dialog is resolved to the nearest style the family really has
+     (`FontChoice`): real bold and italic faces where they exist, a 15° slant in place of a missing italic,
+     no bold for SHX. It is fitted and scored against the scan exactly like a ranked font.
    - **Font ranking:** each candidate font is drawn and lined up with the scan by the centre and spread of
      its ink, then scored by overlap plus a distance score that tolerates thicker or thinner strokes.
      A quick pass covers every font; the best 60 are redone at full size with and without slant; the top 12 get
@@ -367,8 +398,12 @@ ranked in the top 3 in all four cases. Times New Roman tied with two fonts that 
 Three more fakes copy real scans that a single threshold could not split: letters a different colour in dense
 noisy points that fade across the window, letters as the only points with white CAD lines above them, and
 engraved capitals in elevation colours that show only as shadow and highlight edges. These check that the
-letters are found with the right box and direction, and the font where the strokes are complete. CI runs the
-image part (`--no-ocr`).
+letters are found with the right box and direction, and the font where the strokes are complete.
+
+One fake holds **two lines of different sizes and fonts in one tilted window**: both lines must come back
+with their own box, direction, text and font. Further checks cover a font set by hand (Bold and Italic
+applied, removed, or replaced by a slant where the family has no italic) and the screen-to-drawing map.
+CI runs the image part (`--no-ocr`).
 
 `test\OutlineTest.cs` renders several fonts and checks, pixel by pixel, that the merged outline matches the
 font's real shape ([result](docs/outline-test.png)). `test\MakeDocImages.cs` generates the pictures in `docs/`.
@@ -379,11 +414,11 @@ src/Commands.cs         AutoCAD commands, merging and polyline output
 src/GlyphOutline.cs     reads letter outlines from TrueType fonts
 src/ShxFont.cs          reads SHX fonts and draws their letter strokes
 src/ScanCommands.cs     TXSCAN: view capture, placement over the scan, text style
-src/ScanDialog.cs       TXSCAN dialog: text, top 5 fonts, overlay preview
+src/ScanDialog.cs       TXSCAN dialog: lines, detection method, top 5 fonts, any font, Bold/Italic, preview
 src/ScanImage.cs        letter image clean-up: point classification, gap fill, straightening
 src/ScanScreen.cs       screen grab of the picked window, tied to the drawing by the two mouse picks
 src/ScanSurface.cs      letters vs the surface around them: colour ramps, noise, fading, engraving
-src/ScanText.cs         scan pipeline: try each way, score it, straighten, read both ways up
+src/ScanText.cs         scan pipeline: try each way, score it, straighten, split into lines, read both ways up
 src/WindowsOcr.cs       Windows' built-in OCR through Windows PowerShell 5.1
 src/FontMatcher.cs      ranks fonts against the scanned letters
 test/                   geometry test and doc image generator
